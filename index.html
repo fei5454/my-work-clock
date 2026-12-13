@@ -130,8 +130,14 @@
         min-width:76px; display:flex; align-items:center; justify-content:center;
         font-size:18px; font-weight:800; border:1.5px dashed var(--line); border-radius:12px; padding:0 8px;
       }
-      .day-amount{ margin-top:12px; font-size:14px; color:var(--ink-2); }
-      .day-amount b{ color:var(--ink); font-size:16px; }
+      .note-row{ display:flex; align-items:center; gap:10px; margin-top:14px; }
+      .note-label{ font-size:15px; font-weight:700; white-space:nowrap; }
+      .note-input{
+        flex:1; min-width:0; border:1.5px solid var(--line); border-radius:12px; background:var(--surface);
+        color:var(--ink); font-size:15.5px; padding:10px 12px; outline:none; font-family:inherit;
+      }
+      .note-input:focus{ border-color:var(--brand); }
+      .day-amount{ margin-top:12px; font-size:14px; color:var(--ink-2); }      .day-amount b{ color:var(--ink); font-size:16px; }
       .clear-day{ margin-top:8px; background:none; border:none; color:var(--danger); font-size:13.5px; cursor:pointer; padding:8px 4px; min-height:2.25rem; }
 
       /* ---------- 日历 ---------- */
@@ -166,6 +172,7 @@
       .cal-cell.is-today .d::after{ content:"·今"; font-size:10.5px; color:var(--brand); font-weight:800; }
       .cal-cell.is-sel{ border-color:var(--ink); box-shadow:0 0 0 1.5px var(--ink) inset; }
       .cal-cell.is-future{ opacity:.45; }
+      .cal-cell.has-note::after{ content:""; position:absolute; top:5px; right:5px; width:6px; height:6px; border-radius:50%; background:var(--brand); }
 
       /* ---------- 设置 ---------- */
       .set-grid{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
@@ -188,7 +195,7 @@
       .detail-list{ list-style:none; margin:0; padding:0; }
       .detail-list li{
         display:flex; align-items:center; gap:10px; padding:9px 2px; border-bottom:1px solid var(--line);
-        cursor:pointer; min-height:2.75rem;
+        cursor:pointer; min-height:2.75rem; flex-wrap:wrap;
       }
       .detail-list li:last-child{ border-bottom:none; }
       .detail-list .dd{ font-weight:700; min-width:86px; }
@@ -197,6 +204,7 @@
       .detail-list .ds.rest{ background:var(--surface-2); color:var(--ink-2); }
       .detail-list .do{ font-size:13px; color:var(--ot); font-weight:700; white-space:nowrap; }
       .detail-list .da{ margin-left:auto; font-weight:800; white-space:nowrap; }
+      .detail-list .dnote{ flex-basis:100%; font-size:13px; color:var(--ink-2); margin-top:2px; word-break:break-all; }
       .empty-note{ color:var(--ink-2); font-size:14px; padding:8px 0 2px; }
 
       /* ---------- 底部操作 ---------- */
@@ -257,6 +265,10 @@
             <div class="ot-val num" id="otVal">0 小时</div>
             <button type="button" id="otPlus" aria-label="加班增加半小时">＋</button>
           </div>
+        </div>
+        <div class="note-row">
+          <label class="note-label" for="dayNote">备注</label>
+          <input class="note-input" id="dayNote" type="text" placeholder="去哪里开工，例如：XX工地" maxlength="60" />
         </div>
         <div class="day-amount" id="dayAmount"></div>
         <button class="clear-day" id="clearDay" type="button">清除这一天的记录</button>
@@ -335,6 +347,9 @@
           var p=k.split("-");
           return { y:+p[0], m:+p[1]-1, d:+p[2] };
         }
+        function esc(s){
+          return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+        }
 
         // ---------- 数据 ----------
         var store = { settings:{ daily:0, otRate:0 }, records:{} };
@@ -369,7 +384,7 @@
         function $(id){ return document.getElementById(id); }
         var heroMonth=$("heroMonth"), heroRate=$("heroRate"), heroPay=$("heroPay"),
             statDays=$("statDays"), statBase=$("statBase"), statOtHours=$("statOtHours"), statOtPay=$("statOtPay"),
-            selTitle=$("selTitle"), otVal=$("otVal"), otHint=$("otHint"), dayAmount=$("dayAmount"),
+            selTitle=$("selTitle"), otVal=$("otVal"), otHint=$("otHint"), dayAmount=$("dayAmount"), noteInput=$("dayNote"),
             calTitle=$("calTitle"), calGrid=$("calGrid"),
             detailTitle=$("detailTitle"), detailList=$("detailList"), detailEmpty=$("detailEmpty"),
             dailyInput=$("dailyWage"), otRateInput=$("otRate"), wageWarn=$("wageWarn"),
@@ -426,8 +441,9 @@
           var ot = rec ? (rec.ot||0) : 0;
           otVal.textContent = (Math.round(ot*10)/10)+" 小时";
           otHint.textContent = ot>0 && store.settings.otRate>0 ? ("= ¥"+money(ot*store.settings.otRate)) : "";
-          if(!rec){
-            dayAmount.innerHTML = "这一天还没记。";
+          if(document.activeElement!==noteInput) noteInput.value = (rec && rec.note) ? rec.note : "";
+          if(!rec || (!rec.status && !(ot>0))){
+            dayAmount.innerHTML = "这一天还没记出勤。";
           }else{
             var parts = [];
             if(dayUnits(rec)>0) parts.push(STATUS_LABEL[rec.status]+" ¥"+money(dayUnits(rec)*store.settings.daily));
@@ -463,10 +479,11 @@
                 if(rec.ot>0) html+='<span class="ot-tag num">+'+(Math.round(rec.ot*10)/10)+"h</span>";
               }
               btn.innerHTML = html;
+              if(rec && rec.note) btn.classList.add("has-note");
               if(k===tk) btn.classList.add("is-today");
               if(k===selKey) btn.classList.add("is-sel");
               if(k>tk) btn.classList.add("is-future");
-              btn.setAttribute("aria-label", (viewM+1)+"月"+d+"日"+(rec?"，"+STATUS_LABEL[rec.status]:"，未记录"));
+              btn.setAttribute("aria-label", (viewM+1)+"月"+d+"日"+(rec && rec.status ? "，"+STATUS_LABEL[rec.status] : (rec && rec.note ? "，有备注" : "，未记录")));
               btn.addEventListener("click", function(){
                 selKey = k; renderAll();
               });
@@ -491,9 +508,10 @@
               var cls = rec.status==="rest" ? "rest" : (dayUnits(rec)===0.5 ? "half" : "");
               li.innerHTML =
                 '<span class="dd num">'+(viewM+1)+"月"+d+"日 周"+WEEK[dt.getDay()]+"</span>"+
-                '<span class="ds '+cls+'">'+STATUS_LABEL[rec.status]+"</span>"+
+                (rec.status ? '<span class="ds '+cls+'">'+STATUS_LABEL[rec.status]+"</span>" : "")+
                 (rec.ot>0 ? '<span class="do num">加班 '+(Math.round(rec.ot*10)/10)+"h</span>" : "")+
-                '<span class="da num">¥'+money(dayPay(rec))+"</span>";
+                '<span class="da num">¥'+money(dayPay(rec))+"</span>"+
+                (rec.note ? '<span class="dnote">'+esc(rec.note)+"</span>" : "");
               li.addEventListener("click", function(){ selKey=k; renderAll(); window.scrollTo({top:0, behavior:"smooth"}); });
               detailList.appendChild(li);
             })(d);
@@ -521,12 +539,21 @@
           var ot = Math.max(0, Math.min(16, (rec.ot||0) + delta));
           ot = Math.round(ot*2)/2;
           rec.ot = ot;
-          if(!rec.status && ot===0){ delete store.records[selKey]; }
+          if(!rec.status && ot===0 && !rec.note){ delete store.records[selKey]; }
           else { store.records[selKey] = rec; }
           save(); renderAll();
         }
         $("otPlus").addEventListener("click", function(){ changeOt(0.5); });
         $("otMinus").addEventListener("click", function(){ changeOt(-0.5); });
+
+        noteInput.addEventListener("input", function(){
+          var v = noteInput.value.trim();
+          var rec = getRec(selKey) || { status:null, ot:0 };
+          if(v) rec.note = v; else delete rec.note;
+          if(!rec.status && !(rec.ot>0) && !rec.note){ delete store.records[selKey]; }
+          else { store.records[selKey] = rec; }
+          save(); renderHero(); renderCalendar(); renderDetail();
+        });
 
         $("clearDay").addEventListener("click", function(){
           if(!getRec(selKey)){ showToast("这一天本来就没记录"); return; }
@@ -563,16 +590,17 @@
         $("exportCsv").addEventListener("click", function(){
           var s = monthStats(viewY, viewM);
           if(s.count===0){ showToast("这个月还没有记录，没什么可导出的"); return; }
-          var lines = ["日期,星期,状态,加班小时,当天工资(元)"];
+          var lines = ["日期,星期,状态,加班小时,当天工资(元),备注"];
           var days = new Date(viewY, viewM+1, 0).getDate();
           for(var d=1; d<=days; d++){
             var k = keyOf(viewY, viewM, d);
             var rec = getRec(k);
             if(!rec) continue;
             var dt = new Date(viewY, viewM, d);
-            lines.push(k+",周"+WEEK[dt.getDay()]+","+STATUS_LABEL[rec.status]+","+(rec.ot||0)+","+money(dayPay(rec)));
+            var note = rec.note ? '"'+String(rec.note).replace(/"/g,'""')+'"' : "";
+            lines.push(k+",周"+WEEK[dt.getDay()]+","+(rec.status?STATUS_LABEL[rec.status]:"")+","+(rec.ot||0)+","+money(dayPay(rec))+","+note);
           }
-          lines.push("合计,,,,"+money(s.total));
+          lines.push("合计,,,,"+money(s.total)+",");
           var blob = new Blob(["\ufeff"+lines.join("\r\n")], { type:"text/csv;charset=utf-8" });
           var a = document.createElement("a");
           a.href = URL.createObjectURL(blob);
